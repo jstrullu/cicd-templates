@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- analyse de sécurité du repo lui-même dans la CI (produit DefectDojo cicd-templates)
+
 ### Fixed
 - chemins Semgrep relatifs au repo
 - lier pysemgrep à côté de semgrep

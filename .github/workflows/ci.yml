@@ -54,6 +54,20 @@ jobs:
       - name: Run contract validation
         run: python scripts/validate_contracts.py
 
+  # Trivy + Semgrep envoyés à DefectDojo (produit cicd-templates), depuis un push sur master seulement.
+  # Action locale : teste aussi l'action publiée. Non bloquant.
+  security-scan:
+    name: Analyse de sécurité
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./github-actions/actions/security-scan
+        with:
+          dd-product: cicd-templates
+          dd-url: ${{ secrets.DD_URL }}
+          dd-api-token: ${{ secrets.DD_API_TOKEN }}
+
   changelog-check:
     name: Changelog updated
     if: github.event_name == 'pull_request'
