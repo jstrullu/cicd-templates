@@ -7,8 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- analyse de sécurité du repo lui-même dans la CI (produit DefectDojo cicd-templates)
+### Changed
+- analyse de sécurité du repo (Trivy + Semgrep → DefectDojo)
 
 ### Fixed
 - chemins Semgrep relatifs au repo
