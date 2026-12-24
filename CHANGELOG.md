@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- extraBuildJobs parameter (jobList, default []) appended to BuildAndTest (#17)
+
 ### Changed
 - Potential fix for code scanning alert no. 1: Workflow does not contain permissions
 
