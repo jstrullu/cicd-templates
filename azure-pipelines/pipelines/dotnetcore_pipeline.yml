@@ -59,6 +59,12 @@ parameters:
     displayName: Fail the build when no test project matches testProjects (warning otherwise)
     type: boolean
     default: false
+  # Jobs supplémentaires du stage BuildAndTest (ex. lint + tests frontend), exécutés aussi sur les PR.
+  # Chaque job doit définir son propre pool. Vide par défaut : aucun changement pour les consommateurs.
+  - name: extraBuildJobs
+    displayName: Extra jobs added to the BuildAndTest stage
+    type: jobList
+    default: []
   - name: dockerRegistry
     type: string
   - name: containerRegistry
@@ -240,6 +246,7 @@ stages:
             projectFile: ${{ parameters.projectFile }}
             projectVersion: $(version)
             jsonFile: ${{ parameters.jsonFile }}
+      - ${{ parameters.extraBuildJobs }}
 
   - ${{ if eq(parameters.enableSecurityChecks, true) }}:
     - stage: Security_Checks
