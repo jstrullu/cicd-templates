@@ -64,7 +64,8 @@ steps:
       fi
 
       IS_MAIN="false"
-      if [ "$BRANCH_NAME" = "main" ] || [ "$BRANCH_NAME" = "master" ]; then
+      # Référence complète : SourceBranchName ne garde que le dernier segment (tmp/x/master -> master).
+      if [ "$FULL_BRANCH" = "refs/heads/main" ] || [ "$FULL_BRANCH" = "refs/heads/master" ]; then
         IS_MAIN="true"
       fi
 

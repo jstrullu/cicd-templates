@@ -1,22 +1,24 @@
 """Exécute les scripts inline des templates Azure contre un dépôt git local jetable."""
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
 
 from ruamel.yaml import YAML
 
-JOBS = pathlib.Path(__file__).resolve().parents[2] / 'azure-pipelines' / 'jobs'
+AZURE = pathlib.Path(__file__).resolve().parents[2] / 'azure-pipelines'
+JOBS = AZURE / 'jobs'
 
 
-def script(template, display_name, values):
+def step(template, display_name):
     doc = YAML(typ='safe').load((JOBS / template).read_text(encoding='utf-8'))
 
     def find(node):
         if isinstance(node, dict):
             if node.get('displayName') == display_name:
-                return node['bash']
+                return node
             node = list(node.values())
         if isinstance(node, list):
             for item in node:
@@ -24,7 +26,11 @@ def script(template, display_name, values):
                 if found:
                     return found
 
-    body = find(doc)
+    return find(doc)
+
+
+def script(template, display_name, values):
+    body = step(template, display_name)['bash']
     for macro, value in values.items():
         body = body.replace(macro, value)
     return body
@@ -98,9 +104,27 @@ class VersionCollision(unittest.TestCase):
         repo = self.clone('a')
         self.git(repo, 'tag', '-a', 'master-1.0.1', '-m', 'x')
         self.git(repo, 'push', '-q', 'origin', 'master-1.0.1')
-        self.assertEqual(self.bash(repo, script('json_semantic_version.yml', 'Reserve version tag', {
-            '$(releaseVersion)': '1.0.1', '$(Build.SourceBranchName)': 'master', '$(gitflow.versionSuffix)': ''})).returncode, 0)
+        self.assertEqual(self.reserve(repo, '1.0.1'), '1.0.1')
         self.assertEqual(self.git(self.origin, 'tag'), 'master-1.0.1')
+
+    def test_annotated_tag_on_same_commit_after_a_skip_publishes_the_new_version(self):
+        self.reserve(self.clone('a'), '1.0.1')
+        self.merge({'x': '1'})
+        repo = self.clone('b')
+        self.git(repo, 'tag', '-a', 'master-1.0.2', '-m', 'x')
+        self.git(repo, 'push', '-q', 'origin', 'master-1.0.2')
+        self.assertEqual(self.reserve(repo, '1.0.1'), '1.0.2')
+
+    def test_rerun_of_failed_build_takes_the_same_version_again(self):
+        self.reserve(self.clone('a'), '1.0.1')
+        self.merge({'x': '1'})
+        failed = self.clone('b')
+        self.assertEqual(self.reserve(failed, '1.0.1'), '1.0.2')
+        self.merge({'x': '2'})
+        self.assertEqual(self.reserve(self.clone('c'), '1.0.1'), '1.0.3')
+        rerun = self.clone('rerun')
+        self.git(rerun, 'checkout', '-q', self.git(failed, 'rev-parse', 'HEAD'))
+        self.assertEqual(self.reserve(rerun, '1.0.1'), '1.0.2')
 
     def test_refused_tag_push_fails(self):
         repo = self.clone('a')
@@ -155,6 +179,32 @@ class VersionCollision(unittest.TestCase):
         run = self.finalize(build, '1.0.1')
         self.assertEqual(run.returncode, 1)
         self.assertEqual(run.stdout.count('Push rejeté'), 5)
+
+
+class NoTagOutsideMainBranch(unittest.TestCase):
+    def should_tag(self, flow, ref, reason):
+        doc = YAML(typ='safe').load((AZURE / 'steps' / 'resolve_gitflow_context.yml').read_text(encoding='utf-8'))
+        body = doc['steps'][0]['bash']
+        for macro, value in {'$(Build.SourceBranchName)': ref.rsplit('/', 1)[-1], '$(Build.SourceBranch)': ref, '$(Build.Reason)': reason,
+                             '${{ parameters.gitFlowType }}': flow, '${{ parameters.versioningStrategy }}': 'semver'}.items():
+            body = body.replace(macro, value)
+        body = re.sub(r'\$\{\{ parameters\.\w+ \}\}', 'patch', body)
+        out = subprocess.run(['bash', '-c', body], check=True, capture_output=True, text=True).stdout
+        return out.split('variable=shouldTag;isOutput=true]')[1].split()[0]
+
+    def test_pull_requests_and_tmp_branches_never_tag(self):
+        cases = [('refs/pull/12/merge', 'PullRequest'), ('refs/pull/12/merge', 'Manual'), ('refs/heads/tmp/st-87', 'Manual'),
+                 ('refs/heads/tmp/master', 'Manual'), ('refs/heads/tmp/x/main', 'IndividualCI')]
+        for flow in ('trunk-based', 'github-flow', 'gitflow', 'gitlab-flow'):
+            for ref, reason in cases:
+                with self.subTest(flow=flow, ref=ref, reason=reason):
+                    self.assertEqual(self.should_tag(flow, ref, reason), 'false')
+
+    def test_master_tags(self):
+        self.assertEqual(self.should_tag('trunk-based', 'refs/heads/master', 'IndividualCI'), 'true')
+
+    def test_reservation_only_runs_when_should_tag(self):
+        self.assertIn("eq(variables['gitflow.shouldTag'], 'true')", step('json_semantic_version.yml', 'Reserve version tag')['condition'])
 
 
 if __name__ == '__main__':
