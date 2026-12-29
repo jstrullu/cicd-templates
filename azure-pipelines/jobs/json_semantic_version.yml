@@ -132,6 +132,33 @@ jobs:
           echo "##vso[task.setvariable variable=releaseVersion;]$(cicd_version)"
         displayName: 'Use existing version (no bump)'
         condition: and(succeeded(), eq(variables['gitflow.versionIncrement'], 'none'))
+      # Réserve la version AVANT toute publication : le tag git {branche}-{version} est posé sur le commit
+      # construit. Le serveur refuse de déplacer un tag existant (jamais de --force) : une version déjà
+      # prise par un autre commit est sautée. Sans bump (promotion), la version est réutilisée telle quelle.
+      - bash: |
+          set -euo pipefail
+          VERSION="$(releaseVersion)"
+          for _ in $(seq 1 100); do
+            TAG=$(echo "$(Build.SourceBranchName)-${VERSION}$(gitflow.versionSuffix)" | tr '[:upper:]' '[:lower:]')
+            if git push origin "HEAD:refs/tags/$TAG"; then
+              echo "Version réservée : $TAG"
+              echo "##vso[task.setvariable variable=releaseVersion;]$VERSION"
+              exit 0
+            fi
+            OWNER=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
+            if [ -z "$OWNER" ]; then
+              echo "##vso[task.logissue type=error]Impossible de créer le tag $TAG (droit « Create tag » du Build Service ?)"
+              exit 1
+            fi
+            # Tag annoté déjà posé sur ce même commit : la version est à nous.
+            if [ "$OWNER" = "$(git rev-parse HEAD)" ]; then exit 0; fi
+            echo "$TAG appartient au commit $OWNER : version suivante"
+            VERSION="${VERSION%.*}.$(( ${VERSION##*.} + 1 ))"
+          done
+          echo "##vso[task.logissue type=error]Aucune version libre après $VERSION"
+          exit 1
+        displayName: 'Reserve version tag'
+        condition: and(succeeded(), eq(variables['gitflow.shouldTag'], 'true'), ne(variables['gitflow.versionIncrement'], 'none'))
       - bash: |
           VERSION="$(releaseVersion)"
           SUFFIX="$(gitflow.versionSuffix)"
