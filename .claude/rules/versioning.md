@@ -37,7 +37,11 @@ paths:
 2. **Check override** — PR title scanned for `#VERSION MAJOR/MINOR/PATCH`
 3. **Bump** — `semver` npm CLI increments version
 4. **Output** — `DockerTag` variable available to all downstream stages
-5. **Finalize** — Write new version back, commit with `***NO_CI***`, create git tag
+5. **Finalize** — Write new version back, commit with `***NO_CI***`
+
+Azure: between 3 and 4, when `shouldTag` and there is a bump, the git tag is reserved on the built commit
+(`Reserve version tag`). A tag owned by another commit means next patch. Finalization replays only the
+version commit if the branch moved. GitHub Actions does not do this yet.
 
 ## cicd.json (Consumer Contract)
 

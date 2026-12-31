@@ -8,6 +8,7 @@ parameters:
   - name: projectFile
     type: string
     default: ''
+  # Sans effet, conservé pour les appelants : le tag est posé par « Reserve version tag ».
   - name: shouldTag
     type: string
     default: 'true'
@@ -85,8 +86,39 @@ jobs:
         displayName: Set Git User
       - bash: git commit -am "***NO_CI*** Set release version to ${{parameters.releaseVersion}}"
         displayName: Commit version
-      - bash: git tag -fa "$(Build.SourceBranchName)-${{parameters.releaseVersion}}" -m "${{parameters.releaseVersion}}"
-        displayName: Tag version
-        condition: and(succeeded(), eq('${{ parameters.shouldTag }}', 'true'))
-      - bash: git -c push.default=simple push origin "HEAD:$(Build.SourceBranch)" --follow-tags
-        displayName: Push commit and tag
+      # Le tag git est réservé en amont (json_semantic_version.yml, « Reserve version tag »).
+      # Si la branche a avancé pendant le build, seul le commit de version est rejoué sur sa tête.
+      - bash: |
+          set -euo pipefail
+          BRANCH="$(Build.SourceBranch)"
+          JSON_FILE='${{ parameters.jsonFile }}'
+          read_version() { git show "$1:$JSON_FILE" 2>/dev/null | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p'; }
+          for attempt in 1 2 3 4 5; do
+            if git push origin "HEAD:$BRANCH"; then exit 0; fi
+            echo "Push rejeté (essai $attempt/5)"
+            git fetch origin "$BRANCH"
+            if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+              echo "##vso[task.logissue type=error]Push refusé alors que $BRANCH n'a pas avancé (droits ou policy)"
+              exit 1
+            fi
+            OURS=$(read_version HEAD)
+            THEIRS=$(read_version FETCH_HEAD)
+            if [ -n "$THEIRS" ] && [ "$(printf '%s\n%s\n' "$OURS" "$THEIRS" | sort -V | tail -n 1)" = "$THEIRS" ]; then
+              echo "$BRANCH porte déjà la version $THEIRS (>= $OURS) : rien à pousser"
+              exit 0
+            fi
+            # Conflit résolu en faveur de notre version seulement si la branche n'a touché ces fichiers
+            # que par des commits de version ; sinon rebase simple, qui échoue plutôt que d'écraser.
+            STRATEGY=(-X theirs)
+            if git log --format=%s HEAD~1..FETCH_HEAD -- $(git diff --name-only HEAD~1 HEAD) | grep -qv '^\*\*\*NO_CI\*\*\*'; then
+              STRATEGY=()
+            fi
+            if ! git rebase "${STRATEGY[@]}" --onto FETCH_HEAD HEAD~1; then
+              git rebase --abort
+              echo "##vso[task.logissue type=error]Conflit en rejouant le commit de version sur $BRANCH"
+              exit 1
+            fi
+          done
+          echo "##vso[task.logissue type=error]Push toujours rejeté après 5 essais"
+          exit 1
+        displayName: Push version commit

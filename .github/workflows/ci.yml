@@ -57,6 +57,9 @@ jobs:
       - name: Run contract validation
         run: python scripts/validate_contracts.py
 
+      - name: Tests des versions (dépôt git jetable)
+        run: python -m unittest discover -s scripts/tests -p 'test_*.py'
+
   # Trivy + Semgrep envoyés à DefectDojo (produit cicd-templates), depuis un push sur master seulement.
   # Action locale : teste aussi l'action publiée. Non bloquant.
   security-scan:

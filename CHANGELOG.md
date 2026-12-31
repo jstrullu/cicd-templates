@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - extraBuildJobs parameter (jobList, default []) appended to BuildAndTest (#17)
 
+### Fixed
+- Azure : une branche dont le dernier segment est `main` ou `master` (ex. `tmp/x/master`) n'est plus traitée comme la branche principale
+- Azure : deux builds ne publient plus la même version. Le tag git `{branche}-{version}` est réservé avant le build, sur le commit construit ; s'il appartient à un autre commit, la version suivante est prise. L'étape `Tag version`, jamais exécutée, est supprimée
+- Azure : push du commit de version rejeté parce que la branche a avancé : seul ce commit est rejoué sur la tête (5 essais, sans force-push)
+
 ### Changed
 - Potential fix for code scanning alert no. 1: Workflow does not contain permissions
 
